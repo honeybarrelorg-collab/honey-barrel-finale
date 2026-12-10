@@ -97,3 +97,11 @@ credentials.json
 *.pem
 *.key
 .credentials
+workspace/backups/*
+!workspace/backups/.gitkeep
+workspace/reports/*
+!workspace/reports/.gitkeep
+!workspace/reports/.cron_state/
+workspace/reports/.cron_state/*
+!workspace/reports/.cron_state/.gitkeep
+!workspace/reports/.cron_state/*.example
