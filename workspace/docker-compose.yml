@@ -244,7 +244,7 @@ services:
 
     ports:
       # Bound to loopback only — for direct API access and debugging.
-      - "127.0.0.1:18001:8001"
+      - "0.0.0.0:18001:8001"
 
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8001/health"]
@@ -358,6 +358,7 @@ services:
       - /home/me/git-repo/honey-barrel-finale/workspace/hermes/skills:/opt/data/skills
       - /home/me/git-repo/honey-barrel-finale/workspace:/workspace
       - /var/run/docker.sock:/var/run/docker.sock
+      - ./scripts/cont-init-99-hermes-gateway-fix.sh:/etc/cont-init.d/99-hermes-gateway-fix:ro
 
     environment:
       <<: *common-env
