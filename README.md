@@ -1,185 +1,169 @@
-# Installation Guide
+# Honey-Barrel
 
-1. Install Ubuntu 24.04.4 LTS a. while asked to create user, create user name -> `me` b. reboot and run update
+Honey-Barrel is an intraday market and watchlist analysis agent (originally created by **[Marcin Bednarski](https://github.com/git-mb001)** and **[Jakub Bartnik](https://github.com/jakubbartnik)**) that evaluates intraday price fluctuations using a locally running Ollama model.
+
+## Installation Guide
+
+Default user **`me`** was used originally for scripts default to `/home/me/git-repo/honey-barrel-finale/workspace`. If you use a different directory layout, keep your paths and environment variables consistent across scripts and cron jobs.
+
+### Base OS & User Setup
+
+1. Install Debian and while asked to create the new user, create a user named -> `me`.
+ 
+Finish the installation and reboot the machine.
     
-2. Install the following packages from App Center
-    
-    - Obsidian
-    - Mousepad
-3. Open Firefox, download and install Chrome
-    
-4. Open Chrome and login with your Google account
-    
-    - Go to GitHub and create your account if you don't have it, or just login
-5. Open file explorer and in `/home/me` create new folder `git-repo`
-    
-6. Open terminal and type
-    
+2. Add user `me` to sudoers.
+If you are using a minimal installation, you will need to install sudo and add `me` to sudoers, if you decided to install base system instead you can skip this and jump to the next step.
 
-```
-cd /home/me/git-repo
+```bash
+su -c "apt update && apt install -y sudo && /usr/sbin/usermod -aG sudo me"
 ```
 
-## 7. GIT - you can skip it if you just want to download it and place it into folder
+*LOGOUT OF YOUR SESSION AND LOGIN AGAIN*
 
-```
-sudo apt install git
-```
+### Install Ollama LLM
 
-9. Generate your ssh key
+3. Install propietary Nvidia drivers: Because most Nvidia drivers are proprietary it is a good practice to have them ready before installing Ollama..
 
-```
-ssh-keygen -t ed25519 -C "your_email_address@gmail.com"
+```bash
+sudo sed -i 's/trixie main non-free-firmware/trixie main contrib non-free non-free-firmware/g' /etc/apt/sources.list
 ```
 
-10. Now run this command
+Make sure the command has added *contrib* and *non-free* to trixie main:
 
+```bash
+cat /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list 2>/dev/null
 ```
-eval "$(ssh-agent -s)"
-ssh-add ~/.ssh/id_ed25519
-cat ~/.ssh/id_ed25519.pub
+Update your sources and install the Linux headers and download the nvidia driver:
+
+```bash
+sudo apt update && sudo apt install -y linux-headers-$(uname -r)
+sudo apt install nvidia-driver
 ```
+Now you have to reboot to load the new driver
 
-From the output you will have last line starting with `ssh-ed25519`. Copy this line and go to your GitHub page in Chrome. Click top right at your profile -> Settings -> SSH and GPG Keys. Click on the green button New SSH. Type Title as you wish, leave Key type as Authentication Key and paste content of the line you copied before into the Key field. Save it.
-
-11. In GitHub enter our repository
-
-[https://github.com/honeybarrelorg-collab/honey-barrel-finale](https://github.com/honeybarrelorg-collab/honey-barrel-finale)
-
-a. click on Create new Fork. Leave default name b. go to your profile and click on Repositories. You should see honey barrel there c. click on honey-barrel repo and use green `<>` Code button d. make sure you are on the SSH tab, click on copy button
-
-12. Go back to terminal, make sure you are in `/home/me/git-repo` and paste it from your clipboard
-
-```
-git clone git@github.com:honeybarrelorg-collab/honey-barrel-finale.git
+```bash
+sudo reboot
 ```
 
-Hit enter — you should see it downloading.
+4. Install Ollama using curl:
 
-## Continue from here after skipping GIT config
-
-Go to [https://github.com/honeybarrelorg-collab/honey-barrel-finale](https://github.com/honeybarrelorg-collab/honey-barrel-finale) and on the green button called "Code", download ZIP and extract it to `/home/me/git-repo/honey-barrel-finale`.
-
-Done. Now let's open terminal and install all dependencies:
-
-13. Install curl
-
-```
-sudo apt install curl
+```bash
+sudo apt install -y curl && curl -fsSL https://ollama.com/install.sh | sh
 ```
 
-14. Install net-tools
+At the end of the installation you should see something like *NVIDIA or AMD GPU ready*, otherwise a *WARNING* will be shown.
 
-```
-sudo apt install net-tools
-```
+5. Download the following model and run a test query.  
 
-15. Install Ollama
-
-```
-curl -fsSL https://ollama.com/install.sh | sh
-```
-
-After Ollama is installed run
-
-```
-ollama list
-```
-
-It will show you your models — we don't expect to see anything apart from NAME, ID, SIZE, MODIFIED at this stage.
-
-Download the Ollama model, type:
-
-```
+```bash
 ollama pull batiai/gemma4-e4b:q4
+ollama list
+ollama run batiai/gemma4-e4b:q4 "Sharing is caring. Reply in one short sentence."
+ollama ps
 ```
 
-Let it finish downloading.
-
-Start Ollama
+You should see **100% GPU**, otherwise make sure your drivers are installed and Ollama detects your graphics card.
 
 ```
-ollama run batiai/gemma4-e4b:q4
+me@debian:~/git-repo/honey-barrel-finale$ ollama ps
+NAME                    ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL              
+batiai/gemma4-e4b:q4    d682bf87e3a3    3.3 GB    100% GPU     131072     llamacpp    4 minutes from now
 ```
 
-15. Install npm
+---
+## Low Memory GPU Users: ##
+If your GPU has 6GB of VRAM the model probably wont run 100% on GPU, edit ollama service with the following command:
 
-```
-sudo apt install npm
-```
-
-16. Install Docker
-
-```
-ls -ld /etc/apt/keyrings
+```bash
+sudo systemctl edit ollama.service
 ```
 
-If there is nothing in response, type
+Enter the following lines:
 
 ```
-sudo mkdir -p /etc/apt/keyrings
-sudo chmod 755 /etc/apt/keyrings
+[Service]
+Environment="OLLAMA_FLASH_ATTENTION=1"
+Environment="OLLAMA_KV_CACHE_TYPE=q4_0"
 ```
 
-then
+Now lower your context to 64k with the following model file:
 
-```
-sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-```
-
-verify with
-
-```
-ls -l /etc/apt/keyrings/docker.asc
+```bash
+cat << 'EOF' > modelfile.gemma4-64k
+FROM batiai/gemma4-e4b:q4
+PARAMETER num_ctx 65536
+PARAMETER temperature 0.7
+EOF
 ```
 
-set permissions
+Now apply the changes and run another test
 
+```bash
+ollama create gemma4-e4b-gpu:latest -f modelfile.gemma4-64k
+ollama run gemma4-e4b-gpu:latest "Sharing is caring. Reply in one short sentence."
+ollama ps
 ```
+Check the PROCESSOR column to confirm it shows 100% GPU rather than a split between CPU and GPU.
+
+
+### Install Javascript package manager 
+
+6. Install npm
+
+```bash
+sudo apt install -y npm
+```
+
+### Install Docker Engine
+
+7. Set up Docker apt repository.
+
+```bash
+# Add Docker's official GPG key:
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
 sudo chmod a+r /etc/apt/keyrings/docker.asc
-```
 
-remove previous ones
+# Add the repository to Apt sources:
+sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/debian
+Suites: $(. /etc/os-release && echo "$VERSION_CODENAME")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
 
-```
-sudo rm -f /etc/apt/sources.list.d/docker.list
-```
-
-make sure your Ubuntu is using proper repo
-
-```
-echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker.list
-```
-
-update apt
-
-```
 sudo apt update
 ```
 
-install docker
+8. Install Docker components
 
-```
+```bash
 sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 ```
 
-now let's just fix permissions
+Please visit the official Docker site if you need more information: [https://docs.docker.com/engine/install/debian/](https://docs.docker.com/engine/install/debian/)
 
+9. Add user `me` to `docker` group, and confirm Docker is available for `me` user:
+
+```bash
+sudo usermod -aG docker me
 ```
-sudo usermod -aG docker $USER
-```
 
-**LOGOUT OF YOUR UBUNTU AND LOGIN AGAIN**
+*LOGOUT OF YOUR SESSION AND LOGIN AGAIN*
 
-now paste this
+Check docker with `me` user:
 
-```
+```bash
 docker ps
 docker buildx ls
 docker compose version
 ```
 
-the results should be like:
+The results should look like this:
 
 ```
 CONTAINER ID   IMAGE     COMMAND   CREATED   STATUS    PORTS     NAMES
@@ -189,109 +173,146 @@ default*      docker
 Docker Compose version v5.3.1
 ```
 
-At this point we should be done with installing all components.
+### Download Honey-Barrel and setup the environment ###
 
-Let's just create external volumes for Docker
+10. Download Honey-Barrel using git:
 
+```bash
+sudo apt install -y git
+mkdir -p ~/git-repo
+cd ~/git-repo && git clone https://github.com/cidfadon/honey-barrel-finale.git
 ```
-docker volume create honey-barrel-stack_hermes_opt
-docker volume create honey-barrel-stack_hermes_data
-```
 
-We're done with that part.
-
-## Security
-
-Go in terminal back to your git-repo and execute this:
+11. Setup folder permission and variables:    
 
 ```bash
 export USER=me
 export HOMEDIR=/home/me
 export WORKSPACE=/home/me/git-repo/honey-barrel-finale/workspace
+chown $USER:$USER -R $WORKSPACE $WORKSPACE/* 
+chmod +x $WORKSPACE/scripts/*.sh
 ```
 
-then
+This step ensures that you have the appropriate permissions within your workspace.
 
+12. Copy env.example into /workspace/.env :
+    
 ```bash
-mkdir -p $WORKSPACE
-chown $USER:$USER -R $WORKSPACE $WORKSPACE/*
+cd $WORKSPACE
+cp /home/me/git-repo/honey-barrel-finale/env.example /home/me/git-repo/honey-barrel-finale/workspace/.env 
 ```
 
-This step ensures that you have the appropriate permissions to access and modify files within your workspace.
+Edit your new .env file with your details:
 
-Now navigate to your workspace
-
-```bash
-cd /home/me/git-repo/honey-barrel-finale/workspace
 ```
+# You can leave this one empty
+GITHUB_TOKEN=
 
-Create a `.env` file with the following entries. You can find a template in `/honey-barrel-finale/.env.example` — edit this file, then change the name to `.env` and save it in your workspace and make a backup of it somewhere else.
+# Visit https://app.alpaca.markets/ and sign up to get the following information
+ALPACA_API_KEY_ID=your_alpaca_key
+ALPACA_API_SECRET_KEY=your_alpaca_secret
 
-TIP: if you don't see any `.env.example` in your file explorer, press Ctrl+H.
-
-```bash
+# --- Ollama & Node configuration
+ENABLE_GPU=true
 OLLAMA_BASE_IP=your.local.ip.address
 OLLAMA_BASE_URL=http://your.local.ip.address:11434
-GITHUB_TOKEN=your_token_here
-ALPACA_API_KEY_ID=your_key
-ALPACA_API_SECRET_KEY=your_secret
+OLLAMA_MODEL=
+
+# --- Alpaca configuration
+ALPACA_MODE=paper                   # Set to "paper" for paper trading, "live" for live trading
+MAX_ORDERS_PER_DAY=2000             # Maximum number of orders to place per day (to avoid hitting API limits)
+MAX_NOTIONAL_USD=1500.0             # Maximum TOTAL (aggregate) BUY notional across ALL orders/tickers per day. With many per-ticker cron jobs, keep this comfortably above what you expect to spend in a day, or a single early trade can 403-block every other ticker's job for the rest of the day.
+MAX_NOTIONAL_PER_ORDER_USD=200.0    # Maximum notional value of a SINGLE order (independent from MAX_NOTIONAL_USD above). Keep this small relative to account size/live trading (e.g. <= your MAX_NOTIONAL_PER_SYMBOL_USD sizing policy below) so no one order can consume your whole daily/account budget.
+AUTO_EXECUTE=false                  # Set to true to automatically execute trades based on the investment analyst's recommendations. Set to false to only generate reports without executing trades.
+BUY_CONFIDENCE_THRESHOLD=0.70       # Minimum confidence level required to execute a buy order (e.g., 0.60 = 60% confidence)
+SELL_CONFIDENCE_THRESHOLD=0.55      # Minimum confidence level required to execute a sell order (e.g., 0.60 = 60% confidence)
+BASE_NOTIONAL_PER_TRADE_USD=15      # Base notional value per trade in USD (e.g., 25 = $25 per trade)
+MAX_NOTIONAL_PER_SYMBOL_USD=80.0    # Maximum notional value per symbol in USD (e.g., 100 = $100 per symbol)
+MIN_TRADE_QTY=0.05                  # Minimum quantity per trade
+QTY_STEP=0.01                       # Step size for trade quantities 
+
+# --- Investment Analyst (ML + Feature Engineering) ---
+LOOKBACK_DAYS=60            # Number of days to look back for historical data when generating features and training models
+MODEL_ALGORITHM=xgboost     # Machine learning algorithm to use for the investment analyst
+TRAIN_TEST_SPLIT=0.8        # Proportion of data to use for training vs testing (0.8 = 80% train, 0.20 test)
+MIN_DATA_POINTS=40          # Minimum number of data points required to train a model for a given stock
+
+# Technical indicators
+TECH_SMA_MID_WINDOW=10      # Number of days for the short-term simple moving average
+TECH_SMA_LONG_WINDOW=30     # Number of days for the long-term simple moving average
+TECH_RSI_PERIOD=7           # Number of days for the relative strength index
+TECH_MACD_FAST=8            # Fast period for the MACD
+TECH_MACD_SLOW=21           # Slow period for the MACD
+TECH_MACD_SIGNAL=5          # Signal period for the MACD
+TECH_BB_STD_MULTIPLIER=2.0  # Standard deviation multiplier for Bollinger Bands 
+
+# Labeling / decision thresholds
+LABEL_PREDICTION_DAYS=1     # Number of days ahead to predict for labeling (1 = next day)
+LABEL_BUY_THRESHOLD=0.03    # Minimum predicted return for a "buy" label (e.g., 0.02 = 2% increase)
+LABEL_SELL_THRESHOLD=-0.03  # Minimum predicted return for a "sell" label (e.g., -0.02 = -2% decrease)
+
+# Optional fundamental features
+FEATURE_INCLUDE_PE_RATIO=true           # Include Price-to-Earnings ratio as a feature
+FEATURE_INCLUDE_DIVIDEND_YIELD=true     # Include Dividend Yield as a feature
+
+# Giscus Configuration
+# To activate, get IDs from giscus.app and set these environment variables:
+VITE_GISCUS_REPO=HoneyBarrel-org/honey-barrel
+VITE_GISCUS_REPO_ID=
+VITE_GISCUS_CATEGORY=General
+VITE_GISCUS_CATEGORY_ID=
+
+#admin/admin OPENCLAW by default
+OPENCLAW_SECRET=admin
 ```
 
-Your first step is to get your own IP address
+---
+**NOTE:**
+Make sure the Ollama model you have is the same you used when you got 100% GPU. If you want to know the model just type:
 
-```
-ifconfig
-```
-
-You should get something like this in response
-
-```
-wlo1: flags=4163<UP,BROADCAST,RUNNING,MULTICAST>  mtu 1500
-        inet 192.168.1.18  netmask 255.255.255.0  broadcast 192.168.1.255
-        inet6 fe80::45a0:f42f:7c27:801a  prefixlen 64  scopeid 0x20<link>
-        ether 60:67:20:a0:95:84  txqueuelen 1000  (Ethernet)
-        RX packets 5569602  bytes 8346298843 (8.3 GB)
-        RX errors 0  dropped 6106  overruns 0  frame 0
-        TX packets 2178765  bytes 207867043 (207.8 MB)
-        TX errors 0  dropped 0 overruns 0  carrier 0  collisions 0
-```
-
-Copy your.local.ip.address — in my case 192.168.1.18 — and paste it to the file.
-
-Now for the Ollama model you have a standard one that we downloaded in the previous step (`OLLAMA_MODEL=batiai/gemma4-e4b:q4`). If you want to change the model just type:
-
-```
+```bash
 ollama list
 ```
 
-Expect a response like
+Expect a response like this:
 
 ```
 NAME                    ID              SIZE      MODIFIED
+gemma4-e4b-gpu:latest   6b610050c560    5.3 GB    23 hours ago    
 batiai/gemma4-e4b:q4    d682bf87e3a3    5.3 GB    36 minutes ago
 ```
 
-Copy and paste the name to the file.
+The model ``batiai/gemma4-e4b:q4`` is the default one you download from Ollama first run, and ``gemma4-e4b-gpu:latest`` is the one you create with the modelfile if you changed the context. Copy and paste the *NAME* you get into your `.env` file.
 
-## Register
+## Starting the stack ##
 
-Go and set up an Alpaca account and a GitHub account — you will find your keys somewhere in security settings on those pages — then update your `.env` file in any text editor.
+13. First create these external volumes for Docker:
 
-## HB starting the stack
-
-Go to scripts
-
-```
-cd /git-repo/honey-barrel-finale/workspace/scripts
+```bash
+docker volume create honey-barrel-stack_hermes_opt
+docker volume create honey-barrel-stack_hermes_data
 ```
 
-type
+14. DNS Good practice:
+    
+Before bringing up the stack, it is good practice to configure explicit public DNS servers in Docker's daemon configuration (`/etc/docker/daemon.json`). By default, Docker inherits DNS settings from the host, which can cause intermittent or failed domain resolution (`Temporary failure in name resolution`) inside containers when the host uses local LAN DNS servers, filtering resolvers, or slow ISP nameservers.
 
+Setting reliable upstream DNS servers up front prevents external API connection issues (such as `502 Bad Gateway` errors when querying market or broker endpoints):
+
+```bash
+sudo mkdir -p /etc/docker
+echo '{"dns": ["1.1.1.1", "8.8.8.8"]}' | sudo tee /etc/docker/daemon.json
+sudo systemctl restart docker
 ```
+
+15. Lets create the a full stack with the following coommand:
+
+```bash
+cd ~/git-repo/honey-barrel-finale/workspace/scripts
 ./full_stack_recompose.sh
 ```
 
-While asked, you always say yes. As a result you should see something like that at the end.
+While asked, you always say `Y`. As a result you should see something like this at the end:
 
 ```
 [+] build 6/6
@@ -316,17 +337,74 @@ Continue with "recreate" option..
  OK Container mcp-toolbox                   Started   15.6s
  OK Container hermes                        Started
 ```
+---
+**HEADLESS LINUX:**
+If you are running a headless version of Debian you cannot enter GUI locally, and you need to specify the following for Hermes to respond external queries:
 
-Enter GUI: [http://localhost:18001/ui/](http://localhost:18001/ui/)
+Confirm which port hermes is responding:
 
-Now paste this and make sure you will answer as follows:
+```bash
+grep -n -C 5 "18001" ~/git-repo/honey-barrel/workspace/docker-compose.yml
+```
+
+You should see something like this:
 
 ```
+me@debian:~/git-repo/honey-barrel/workspace/scripts$ grep -n -C 5 "18001" ~/git-repo/honey-barrel/workspace/docker-compose.yml
+242-      - backend-net
+243-      - frontend-net          # so openclaw can reach it
+244-
+245-    ports:
+246-      # Bound to loopback only — for direct API access and debugging.
+247:      - "127.0.0.1:18001:8001"
+248-
+249-    healthcheck:
+250-      test: ["CMD", "curl", "-fsS", "http://localhost:8001/health"]
+251-      interval: 15s
+252-      timeout: 5s
+```
+
+Change ``127.0.0.1`` for ``0.0.0.0`` and check again:
+
+```bash
+cd ~/git-repo/honey-barrel/workspace && sed -i 's/"127\.0\.0\.1:18001:8001"/"0.0.0.0:18001:8001"/' docker-compose.yml
+grep -n -C 5 "18001" ~/git-repo/honey-barrel/workspace/docker-compose.yml
+```
+
+**WARNING** Now you should be able to get into the GUI from any other workstation using http://your.local.ip.address:18001/ui/ **if you share your private LAN with others DON'T DO THIS!**
+
+Apply the changes:
+
+```bash
+docker compose up -d
+ss -tlnp | grep 18001
+```
+
+---
+**WORKAROUND:**
+If you share your LAN with others, you might want to keep your frontend local and prevent others to access your investments. You can create a tunnel on your client instead **not on the Honey-Barrel server** by running the following command:
+
+```bash
+ssh -N -L 8080:127.0.0.1:18001 me@your.honey-barrel.ip.address
+```
+
+A middle ground solution is to install socat and redirect the whole traffic to an specific machine, so you can send it to a tablet and do not have to mess with console on smart devices, but the trade-off is **data will be sent in plain text** so anyone listening will see your packages.
+
+```bash
+sudo apt install -y socat
+socat TCP-LISTEN:8080,bind=your.server.ip.address,range=your.client.ip.address/32,fork,reuseaddr TCP:127.0.0.1:18001
+```
+
+16. Finally we will create the MCP servers as follows:
+
+```bash
 docker compose exec hermes hermes mcp add analyst --url http://investment-analyst-api:8001/mcp
 docker compose exec hermes hermes mcp add workspace --url http://workspace-mcp:3001/mcp
 docker compose exec hermes hermes mcp add alpaca --url http://alpaca-mcp:3001/mcp
 docker compose exec hermes hermes mcp add terminal --url http://stdio-terminal:3002/mcp
 ```
+
+While connecting the servers, you have to answer first ``n`` for authentication, and then ``y`` to enable all the tools:
 
 ```
 Connecting to http://investment-analyst-api:8001/mcp
@@ -345,88 +423,74 @@ Does this server require authentication? [Y/n]: n
 Enable all 1 tools? [Y/n/select]: y
 ```
 
-In case you will have an error related to the dashboard from Hermes:
+---
+**Note:** If you already started the containers before applying the DNS change, restarting the Docker daemon (``sudo systemctl restart docker``) will automatically recreate the network configuration for containers with restart policies enabled (or you can run ``docker compose up -d --force-recreate``).
 
+## Last step: Enable crons ##
+
+I have created a simple script to randomize the tickers order and run sequentially the list named ``run_watchlist_sequential.sh`` you can create with the following command :
+
+```bash
+cat << 'EOF' > /home/me/git-repo/honey-barrel-finale/workspace/scripts/run_watchlist_sequential.sh
+#!/usr/bin/env bash
+set -euo pipefail
+
+RAW_TICKERS=(
+AAL AAPL ACHR AFRM ALAB AMBA AMD AMZN APLD ASTH
+BIVI BLD BTDR CAN CHPT CIFR CLSK COHR CORZ CRDOC
+CRSP CVNA DMRA ELF ESTC GHRS GOOGL HE HIMS HOOD
+HUT IOVA IREN JOBY KEEL LITE MARA MRNA MSFT NVDA
+ONDS OPEN PATH PLUG PRDO RIOT RUN SMCI SNAP SOFI
+SOUN TGTX TSLA UPST WULF
+)
+
+mapfile -t TICKERS < <(printf '%s\n' "${RAW_TICKERS[@]}" | shuf)
+
+for ticker in "${TICKERS[@]}"; do
+  LOCK_WAIT_SECONDS=300 \
+  MAX_PARAREL_CRONTASKS_RUN=1 \
+  WATCHLIST_TICKERS="$ticker" \
+  HERMES_MCP_BOOTSTRAP_STRICT=false \
+  DISABLE_TERMINAL_MCP_FOR_RUN=false \
+  HERMES_PERSISTENT_READY_WARMUP=false \
+  TIMEOUT_RETEST_ATTEMPTS=0 \
+  RUN_TIMEOUT_SECONDS=1500 \
+  DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true \
+  DIRECT_ALPACA_ONLY_MODE=false \
+  /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now \
+  >> "/home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_${ticker}.log" 2>&1 || true
+done
+EOF
+chmod +x /home/me/git-repo/honey-barrel-finale/workspace/scripts/run_watchlist_sequential.sh
 ```
-docker exec -it hermes sh -c "sed -i 's/host: 0.0.0.0/host: 127.0.0.1/' /opt/data/config.yaml"
-```
 
-## Last step: Enable crons
+Make sure the script is in the ``scripts`` folder and add it to your crontab to run it when NASDAQ opens:
 
-Copy/paste as `crontab_me_start.bak`
+17. Copy/paste into a `crontab_me_start.bak` file:
 
 ```
 CRON_TZ=Europe/Dublin
 
-0,11,22,33,44,55 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='AAL' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_AAL.log 2>&1 # Daily Investment Watchlist Report Generator:AAL
-1,12,23,34,45,56 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='AAPL' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_AAPL.log 2>&1 # Daily Investment Watchlist Report Generator:AAPL
-2,13,24,35,46,57 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='ACHR' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_ACHR.log 2>&1 # Daily Investment Watchlist Report Generator:ACHR
-3,14,25,36,47,58 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='AFRM' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_AFRM.log 2>&1 # Daily Investment Watchlist Report Generator:AFRM
-4,15,26,37,48,59 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='ALAB' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_ALAB.log 2>&1 # Daily Investment Watchlist Report Generator:ALAB
-5,16,27,38,49 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='AMBA' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_AMBA.log 2>&1 # Daily Investment Watchlist Report Generator:AMBA
-6,17,28,39,50 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='AMD' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_AMD.log 2>&1 # Daily Investment Watchlist Report Generator:AMD
-7,18,29,40,51 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='AMZN' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_AMZN.log 2>&1 # Daily Investment Watchlist Report Generator:AMZN
-8,19,30,41,52 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='APLD' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_APLD.log 2>&1 # Daily Investment Watchlist Report Generator:APLD
-9,20,31,42,53 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='ASTH' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_ASTH.log 2>&1 # Daily Investment Watchlist Report Generator:ASTH
-10,21,32,43,54 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='BIVI' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_BIVI.log 2>&1 # Daily Investment Watchlist Report Generator:BIVI
-0,11,22,33,44,55 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='BLD' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_BLD.log 2>&1 # Daily Investment Watchlist Report Generator:BLD
-1,12,23,34,45,56 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='BTDR' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_BTDR.log 2>&1 # Daily Investment Watchlist Report Generator:BTDR
-2,13,24,35,46,57 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='CAN' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_CAN.log 2>&1 # Daily Investment Watchlist Report Generator:CAN
-3,14,25,36,47,58 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='CHPT' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_CHPT.log 2>&1 # Daily Investment Watchlist Report Generator:CHPT
-4,15,26,37,48,59 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='CIFR' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_CIFR.log 2>&1 # Daily Investment Watchlist Report Generator:CIFR
-5,16,27,38,49 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='CLSK' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_CLSK.log 2>&1 # Daily Investment Watchlist Report Generator:CLSK
-6,17,28,39,50 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='COHR' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_COHR.log 2>&1 # Daily Investment Watchlist Report Generator:COHR
-7,18,29,40,51 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='CORZ' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_CORZ.log 2>&1 # Daily Investment Watchlist Report Generator:CORZ
-8,19,30,41,52 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='CRDOC' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_CRDOC.log 2>&1 # Daily Investment Watchlist Report Generator:CRDOC
-9,20,31,42,53 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='CRSP' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_CRSP.log 2>&1 # Daily Investment Watchlist Report Generator:CRSP
-10,21,32,43,54 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='CVNA' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_CVNA.log 2>&1 # Daily Investment Watchlist Report Generator:CVNA
-0,11,22,33,44,55 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='DMRA' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_DMRA.log 2>&1 # Daily Investment Watchlist Report Generator:DMRA
-1,12,23,34,45,56 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='ELF' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_ELF.log 2>&1 # Daily Investment Watchlist Report Generator:ELF
-2,13,24,35,46,57 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='ESTC' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_ESTC.log 2>&1 # Daily Investment Watchlist Report Generator:ESTC
-3,14,25,36,47,58 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='GHRS' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_GHRS.log 2>&1 # Daily Investment Watchlist Report Generator:GHRS
-4,15,26,37,48,59 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='GOOGL' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_GOOGL.log 2>&1 # Daily Investment Watchlist Report Generator:GOOGL
-5,16,27,38,49 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='HE' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_HE.log 2>&1 # Daily Investment Watchlist Report Generator:HE
-6,17,28,39,50 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='HIMS' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_HIMS.log 2>&1 # Daily Investment Watchlist Report Generator:HIMS
-7,18,29,40,51 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='HOOD' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_HOOD.log 2>&1 # Daily Investment Watchlist Report Generator:HOOD
-8,19,30,41,52 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='HUT' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_HUT.log 2>&1 # Daily Investment Watchlist Report Generator:HUT
-9,20,31,42,53 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='IOVA' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_IOVA.log 2>&1 # Daily Investment Watchlist Report Generator:IOVA
-10,21,32,43,54 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='IREN' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_IREN.log 2>&1 # Daily Investment Watchlist Report Generator:IREN
-0,11,22,33,44,55 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='JOBY' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_JOBY.log 2>&1 # Daily Investment Watchlist Report Generator:JOBY
-1,12,23,34,45,56 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='KEEL' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_KEEL.log 2>&1 # Daily Investment Watchlist Report Generator:KEEL
-2,13,24,35,46,57 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='LITE' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_LITE.log 2>&1 # Daily Investment Watchlist Report Generator:LITE
-3,14,25,36,47,58 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='MARA' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_MARA.log 2>&1 # Daily Investment Watchlist Report Generator:MARA
-4,15,26,37,48,59 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='MRNA' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_MRNA.log 2>&1 # Daily Investment Watchlist Report Generator:MRNA
-5,16,27,38,49 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='MSFT' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_MSFT.log 2>&1 # Daily Investment Watchlist Report Generator:MSFT
-6,17,28,39,50 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='NVDA' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_NVDA.log 2>&1 # Daily Investment Watchlist Report Generator:NVDA
-7,18,29,40,51 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='ONDS' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_ONDS.log 2>&1 # Daily Investment Watchlist Report Generator:ONDS
-8,19,30,41,52 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='OPEN' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_OPEN.log 2>&1 # Daily Investment Watchlist Report Generator:OPEN
-9,20,31,42,53 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='PATH' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_PATH.log 2>&1 # Daily Investment Watchlist Report Generator:PATH
-10,21,32,43,54 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='PLUG' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_PLUG.log 2>&1 # Daily Investment Watchlist Report Generator:PLUG
-0,11,22,33,44,55 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='PRDO' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_PRDO.log 2>&1 # Daily Investment Watchlist Report Generator:PRDO
-1,12,23,34,45,56 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='RIOT' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_RIOT.log 2>&1 # Daily Investment Watchlist Report Generator:RIOT
-2,13,24,35,46,57 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='RUN' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_RUN.log 2>&1 # Daily Investment Watchlist Report Generator:RUN
-3,14,25,36,47,58 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='SMCI' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_SMCI.log 2>&1 # Daily Investment Watchlist Report Generator:SMCI
-4,15,26,37,48,59 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='SNAP' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_SNAP.log 2>&1 # Daily Investment Watchlist Report Generator:SNAP
-5,16,27,38,49 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='SOFI' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_SOFI.log 2>&1 # Daily Investment Watchlist Report Generator:SOFI
-6,17,28,39,50 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='SOUN' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_SOUN.log 2>&1 # Daily Investment Watchlist Report Generator:SOUN
-7,18,29,40,51 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='TGTX' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_TGTX.log 2>&1 # Daily Investment Watchlist Report Generator:TGTX
-8,19,30,41,52 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='TSLA' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_TSLA.log 2>&1 # Daily Investment Watchlist Report Generator:TSLA
-9,20,31,42,53 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='UPST' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_UPST.log 2>&1 # Daily Investment Watchlist Report Generator:UPST
-10,21,32,43,54 14-21 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && LOCK_WAIT_SECONDS=120 MAX_PARAREL_CRONTASKS_RUN=5 WATCHLIST_TICKERS='WULF' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=false HERMES_PERSISTENT_READY_WARMUP=false TIMEOUT_RETEST_ATTEMPTS=0 RUN_TIMEOUT_SECONDS=1500 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false /home/me/git-repo/honey-barrel-finale/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_WULF.log 2>&1 # Daily Investment Watchlist Report Generator:WULF
+30 14,18 * * 1-5 /usr/bin/flock -n /tmp/honey_barrel_sequential.lock /home/me/git-repo/honey-barrel-finale/workspace/scripts/run_watchlist_sequential.sh >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_master.log 2>&1
 
-
-*/45 * * * * cd /home/me/git-repo/honey-barrel-finale/workspace && /home/me/git-repo/honey-barrel-finale/workspace/scripts/hourly_watchlist_runtime_report.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_hourly_watchlist_runtime.log 2>&1 # Hourly Watchlist Runtime Report
-
+0  21    * * 1-5 /bin/bash -c 'pkill -TERM -f "run_watchlist_sequential.sh" || true; sleep 2; pkill -KILL -f "run_watchlist_sequential.sh" 2>/dev/null || true; rm -f /tmp/honey_barrel_sequential.lock' >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_master.log 2>&1
 ```
 
-Copy file to:
+Copy file to `/home/me/git-repo/honey-barrel-finale` and execute this to make it your crontab:
 
-`/home/me/git-repo/honey-barrel-finale/workspace/backups/crontabs`
-
-Go in terminal to this folder and execute:
-
-```
+```bash
 crontab crontab_me_start.bak
 ```
 
 You are Done! Welcome onboard.
+
+
+
+
+
+
+
+
+
+
+
